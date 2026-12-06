@@ -1,0 +1,21 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+
+# Secrets - never commit these. AWS keys belong in ~/.aws, not in this folder.
+.env
+.env.*
+.aws/
+credentials
+*.pem
+*.key
+*accessKeys*.csv
+
+# Server configs stay private. Only the example is shared, as a sample to copy.
+# ("/*" hides the files inside, so the "!" exception below can bring one back.)
+.server_config/*
+!.server_config/example-beta.json

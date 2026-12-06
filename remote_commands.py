@@ -1,0 +1,104 @@
+"""
+remote_commands.py - Run shell commands on a server over SSH (paramiko).
+
+How it works:
+    your laptop ──SSH, port 22, your .pem key──► ONE shell on the server ──► output comes back live
+
+All commands of a server are typed into the SAME shell, one after another, like in a terminal.
+So "cd", "export" and "source venv/bin/activate" carry over to the next command.
+
+Security:
+    * The private key (.pem) stays outside this project, readable only by you (chmod 400).
+    * We only connect to servers already listed in ~/.ssh/known_hosts. This stops a fake server
+      from pretending to be yours (a "man-in-the-middle"). You add a server to that list once,
+      by SSH-ing in from your terminal (see README).
+"""
+
+import codecs
+import re
+import shlex
+import time
+import uuid
+
+import paramiko
+
+
+def connect(host: str, user: str, key_path: str) -> paramiko.SSHClient:
+    """Open ONE SSH connection to the server. key_path is a full path (config_loader expands "~")."""
+    client = paramiko.SSHClient()
+    client.load_system_host_keys()                               # servers you trust: ~/.ssh/known_hosts
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())  # unknown server -> refuse to connect
+    client.connect(
+        hostname=host,
+        username=user,
+        key_filename=key_path,
+        look_for_keys=False,  # use ONLY the key we give, not every key in ~/.ssh
+        allow_agent=False,
+        timeout=10,           # seconds to wait for the server to answer
+    )
+    return client
+
+
+class RemoteShell:
+    """One shell on the server that stays open between commands, like a terminal window."""
+
+    def __init__(self, client: paramiko.SSHClient):
+        self.channel = client.get_transport().open_session()
+        self.channel.set_combine_stderr(True)  # errors appear in order with the output, like a terminal
+        self.channel.exec_command("bash")      # start bash; we then "type" each command into it
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        # A random "done" marker. After each command the shell prints it with the exit code,
+        # so we know exactly when the command finished and whether it worked.
+        self.marker = f"__DONE_{uuid.uuid4().hex}__"
+
+    def run(self, command: str, stream_seconds: int | None = None, idle_timeout: int = 60) -> int:
+        """Run ONE command, print its output live, wait until it finishes.
+        Returns the exit code: 0 = worked, anything else = failed.
+
+        stream_seconds: for never-ending commands (like "journalctl -f"): stop them with
+        Ctrl+C after that many seconds. They run in a sub-shell, which still starts in the
+        current folder and sees exported variables.
+        """
+        if stream_seconds:
+            # The server's "timeout" tool presses Ctrl+C (SIGINT) after N seconds,
+            # and force-stops the command 5 seconds later if it ignored Ctrl+C.
+            command = f"timeout --signal=INT --kill-after=5 {stream_seconds} bash -c {shlex.quote(command)}"
+            idle_timeout = stream_seconds + 30  # safety net only; "timeout" stops it long before
+
+        # "Type" the command, then print the marker with the exit code ($?).
+        # "< /dev/null": a command that asks for keyboard input gets none and fails, instead of hanging.
+        # "2>&1": errors go into the same stream as the output, so they show up in the right order.
+        self.channel.sendall(f"{{ {command}\n}} < /dev/null 2>&1\necho \"{self.marker} $?\"\n".encode())
+        exit_code = self._print_output_until_done(idle_timeout)
+
+        if stream_seconds and exit_code in (124, 137):  # the exit codes "timeout" uses when it stopped it
+            print(f"\n(time is up: Ctrl+C sent after {stream_seconds} seconds, command stopped)")
+            return 0  # stopped on purpose = success
+        return exit_code
+
+    def _print_output_until_done(self, idle_timeout: int) -> int:
+        """Print output as it arrives, until the "done" marker shows up. Returns the exit code."""
+        done = re.compile(re.escape(self.marker) + r" (\d+)\n")
+        buffer, last_output = "", time.monotonic()
+
+        while True:
+            if self.channel.recv_ready():
+                buffer += self.decoder.decode(self.channel.recv(4096))
+                last_output = time.monotonic()
+                if match := done.search(buffer):
+                    print(buffer[:match.start()], end="", flush=True)  # the last bit of output
+                    return int(match.group(1))
+                # Print the complete lines now; keep a half-finished line until the rest arrives.
+                complete = buffer.rfind("\n") + 1
+                print(buffer[:complete], end="", flush=True)
+                buffer = buffer[complete:]
+            elif self.channel.exit_status_ready():
+                print(buffer)
+                print("(the shell on the server closed, e.g. because a command ran 'exit')")
+                return -1
+            elif time.monotonic() - last_output > idle_timeout:
+                print(buffer)
+                print(f"(no output for {idle_timeout} seconds, stopped waiting)")
+                return -1
+            else:
+                time.sleep(0.1)

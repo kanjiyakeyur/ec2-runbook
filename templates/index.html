@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="token" content="{{ token }}">
+  <title>Server Update</title>
+  <style>
+    :root {
+      --bg: #0f1117; --panel: #171a23; --card: #1c2030; --line: #2a2f42;
+      --text: #e6e8ee; --muted: #8b91a5; --accent: #7c9cff;
+      --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    header { display: flex; align-items: center; gap: 12px; padding: 16px 28px;
+             border-bottom: 1px solid var(--line); background: var(--panel); }
+    header h1 { margin: 0; font-size: 20px; cursor: pointer; }
+    header .muted { flex: 1; }
+    h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .mono { font-family: var(--mono); font-size: 13px; }
+    code { font-family: var(--mono); background: #0b0d13; padding: 1px 6px; border-radius: 5px; }
+
+    /* Buttons, select, badges */
+    .btn { border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit;
+           font-weight: 600; font-size: 14px; padding: 7px 16px; border-radius: 9px; cursor: pointer; }
+    .btn:hover:not(:disabled) { border-color: var(--accent); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #0b1020; }
+    .btn.danger { background: #b93838; border-color: #b93838; color: #fff; }
+    .btn.link { border: 0; padding: 0; color: var(--accent); font-weight: 500; }
+    select { width: 100%; margin-top: 6px; padding: 8px 10px; border-radius: 9px; font: inherit; font-size: 14px;
+             background: #0b0d13; color: var(--text); border: 1px solid var(--line); }
+    .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+             padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+    .badge.beta { background: #143a26; color: var(--good); }
+    .badge.prod { background: #4a1d1d; color: var(--bad); }
+    .actions { display: flex; gap: 8px; }
+
+    /* Screen 1: choose a product */
+    .home { padding: 28px; max-width: 1200px; margin: 0 auto; }
+    .home-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    #products { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
+            display: flex; flex-direction: column; gap: 6px; cursor: pointer; text-align: left;
+            color: inherit; font: inherit; transition: transform .12s, border-color .12s; }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .card.broken { cursor: default; border-color: #5c2b2b; transform: none; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card h3 { margin: 0; font-size: 18px; }
+    .card p { margin: 0; }
+    .card .open { margin-top: 8px; color: var(--accent); font-weight: 600; font-size: 14px; }
+    .error { color: var(--bad); font-size: 13px; }
+
+    /* Screen 2: one product */
+    .run { display: grid; gap: 22px; padding: 22px 28px; grid-template-columns: 1fr; }
+    @media (min-width: 1000px) { .run { grid-template-columns: 340px minmax(0, 1fr); } }
+    .sidebar { display: flex; flex-direction: column; gap: 16px; align-self: start; }
+    .box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+    .product-title { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+    .product-title h3 { margin: 0; font-size: 20px; }
+    label { font-size: 13px; color: var(--muted); font-weight: 600; }
+    .box .actions { margin-top: 12px; }
+    .box .actions .btn { flex: 1; }
+
+    .ask { border-color: var(--warn); box-shadow: 0 0 0 3px #fbbf2422; animation: glow 1.6s infinite; }
+    .ask p { margin: 0 0 4px; }
+    @keyframes glow { 50% { box-shadow: 0 0 0 6px #fbbf2411; } }
+
+    .servers-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .srv { display: grid; grid-template-columns: 18px 20px 1fr; gap: 6px 8px; padding: 10px 12px;
+           border: 1px solid var(--line); border-radius: 11px; background: var(--card); }
+    .srv input { margin: 4px 0 0; accent-color: var(--accent); cursor: pointer; }
+    .srv .icon { font-weight: 700; text-align: center; color: var(--muted); }
+    .pick { font-size: 12px; }
+    .pick .btn.link { font-size: 12px; }
+    .srv-name { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+    .srv-state { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+    .srv details { grid-column: 3; }
+    .srv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+    .srv ol { margin: 4px 0 0; padding-left: 20px; }
+    .srv li { margin: 2px 0; word-break: break-all; }
+    .tag { margin-left: 6px; font-family: inherit; font-size: 11px; color: var(--warn);
+           border: 1px solid #5a4a1a; border-radius: 6px; padding: 0 5px; }
+    .srv.running { border-color: var(--accent); }
+    .srv.running .icon, .srv.running .srv-state { color: var(--accent); }
+    .srv.running .icon { animation: blink 1s infinite; }
+    .srv.done { border-color: #1f5a37; background: #13241b; }
+    .srv.done .icon, .srv.done .srv-state { color: var(--good); }
+    .srv.failed { border-color: #6b2a2a; }
+    .srv.failed .icon, .srv.failed .srv-state { color: var(--bad); }
+    .srv.next, .srv.stopped { border-color: #6b5a1f; }
+    .srv.next .icon, .srv.next .srv-state, .srv.stopped .icon, .srv.stopped .srv-state { color: var(--warn); }
+    .srv.skipped { opacity: .55; }
+    .srv.unselected { opacity: .45; }
+
+    /* Output panel */
+    .output { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+              align-self: start; position: sticky; top: 22px; }
+    .output-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .output-head strong { flex: 1; font-size: 14px; }
+    .status { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #23283a; color: var(--muted); }
+    .status.running { color: var(--accent); }
+    .status.running::before { content: "● "; animation: blink 1s infinite; }
+    .status.ok { background: #143a26; color: var(--good); }
+    .status.fail { background: #4a1d1d; color: var(--bad); }
+    .status.stopped { background: #47391a; color: var(--warn); }
+    @keyframes blink { 50% { opacity: .2; } }
+    pre { margin: 0; padding: 14px 16px; height: 74vh; overflow: auto; background: #0b0d13;
+          font: 13px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
+    pre .head { color: var(--accent); font-weight: 700; }
+    pre .cmd  { color: #c4b5fd; }
+    pre .meta { color: var(--muted); }
+    pre .good { color: var(--good); font-weight: 700; }
+    pre .bad  { color: var(--bad); font-weight: 700; }
+    pre .warn { color: var(--warn); }
+
+    /* Prod confirmation dialog */
+    dialog { background: var(--card); color: var(--text); border: 1px solid #5c2b2b; border-radius: 14px;
+             padding: 22px; width: min(440px, 90vw); }
+    dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    dialog h3 { margin: 0 0 8px; color: var(--bad); }
+    dialog input { width: 100%; margin: 12px 0 16px; padding: 9px 12px; border-radius: 9px; font: 14px var(--mono);
+                   border: 1px solid var(--line); background: #0b0d13; color: var(--text); }
+    dialog .actions { justify-content: flex-end; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="home-link" title="All products">Server Update</h1>
+    <span class="muted">Runs <code>python main.py &lt;config&gt;</code> for you. Only open on this laptop.</span>
+  </header>
+
+  <!-- Screen 1: choose a product -->
+  <main id="home-view" class="home">
+    <div class="home-head">
+      <h2>Choose a product</h2>
+      <button class="btn" id="refresh" title="Reload the configs from .server_config/">Refresh</button>
+    </div>
+    <div id="products"><p class="muted">Loading…</p></div>
+  </main>
+
+  <!-- Screen 2: one product -->
+  <main id="run-view" class="run" hidden>
+    <aside class="sidebar">
+      <div class="box">
+        <button class="btn link" id="back">← All products</button>
+        <div class="product-title"><h3 id="p-name"></h3><span class="badge" id="p-env"></span></div>
+        <p class="muted mono" id="p-config" style="margin: 2px 0 14px"></p>
+        <label for="mode">Run mode</label>
+        <select id="mode">
+          <option value="manual" selected>Manual: confirm before each next server</option>
+          <option value="auto">Auto: all servers one after another</option>
+        </select>
+        <div class="actions">
+          <button class="btn" id="dry">Dry run</button>
+          <button class="btn primary" id="run">Run</button>
+        </div>
+      </div>
+
+      <div class="box ask" id="ask" hidden>
+        <p id="ask-done"></p>
+        <p>Continue with <b id="ask-next"></b>?</p>
+        <div class="actions">
+          <button class="btn primary" id="ask-yes">Continue</button>
+          <button class="btn" id="ask-no">Stop here</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="servers-head"><h2>Servers</h2><span class="muted mono" id="progress"></span></div>
+        <div class="pick muted" style="margin-bottom: 8px">
+          Tick the servers to run ·
+          <button class="btn link" id="pick-all">All</button> ·
+          <button class="btn link" id="pick-none">None</button>
+        </div>
+        <ul class="servers" id="servers"></ul>
+      </div>
+    </aside>
+
+    <section class="output">
+      <div class="output-head">
+        <strong id="out-title">Output</strong>
+        <span class="status" id="status">Idle</span>
+        <button class="btn danger" id="stop" hidden>Stop</button>
+      </div>
+      <pre id="out"></pre>
+    </section>
+  </main>
+
+  <dialog id="confirm">
+    <h3>Production run</h3>
+    <p>This runs commands on <b>production</b> servers.<br>Type <code id="confirm-name"></code> to continue.</p>
+    <input id="confirm-input" autocomplete="off" spellcheck="false">
+    <div class="actions">
+      <button class="btn" id="confirm-cancel">Cancel</button>
+      <button class="btn danger" id="confirm-run" disabled>Run on production</button>
+    </div>
+  </dialog>
+
+<script>
+const TOKEN = document.querySelector('meta[name="token"]').content;
+const $ = (selector) => document.querySelector(selector);
+const out = $('#out');
+const isProd = (env) => ['prod', 'production'].includes(env.toLowerCase());
+
+let current = null;     // the product shown on screen 2
+let statuses = [];      // per server: waiting | running | done | failed | next | stopped | skipped | unselected
+let selected = [];      // per server: ticked to run (true/false)
+let running = false, endReason = null, pending = '', exitCode = null, confirmAnswered = true;
+
+// Small helper to build HTML safely (text is never parsed as HTML).
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c != null));
+  return node;
+}
+function post(path, body) {
+  return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+                       body: JSON.stringify(body || {}) });
+}
+
+// ================= Screen 1: choose a product =================
+async function loadProducts() {
+  const products = await (await fetch('/api/products')).json();
+  $('#products').replaceChildren(...products.map(productCard));
+  if (!products.length) $('#products').append(el('p', { className: 'muted', textContent: 'No configs in .server_config/ yet.' }));
+}
+
+function productCard(p) {
+  if (p.error) {
+    return el('div', { className: 'card broken' },
+      el('h3', { textContent: p.name }), el('p', { className: 'error', textContent: p.error }));
+  }
+  return el('button', { className: 'card', onclick: () => openProduct(p) },
+    el('div', { className: 'card-head' },
+      el('h3', { textContent: p.product }),
+      el('span', { className: `badge ${isProd(p.environment) ? 'prod' : 'beta'}`, textContent: p.environment })),
+    el('p', { className: 'muted mono', textContent: p.name }),
+    el('p', { className: 'muted', textContent: `${p.servers.length} server(s): ${p.servers.map((s) => s.label).join(', ')}` }),
+    el('span', { className: 'open', textContent: 'Open →' }));
+}
+
+function showHome() {
+  if (running) return;
+  $('#run-view').hidden = true;
+  $('#home-view').hidden = false;
+  loadProducts();  // pick up config edits
+}
+
+// ================= Screen 2: one product =================
+function openProduct(p) {
+  current = p;
+  const prod = isProd(p.environment);
+  $('#p-name').textContent = p.product;
+  $('#p-env').textContent = p.environment;
+  $('#p-env').className = `badge ${prod ? 'prod' : 'beta'}`;
+  $('#p-config').textContent = p.name;
+  $('#run').className = `btn ${prod ? 'danger' : 'primary'}`;
+  statuses = p.servers.map(() => 'waiting');
+  selected = p.servers.map(() => true);
+  renderServers();
+  $('#out-title').textContent = 'Output';
+  setStatus('', 'Idle');
+  out.replaceChildren(el('span', { className: 'meta', textContent: 'Choose a run mode, then press Dry run or Run.\n' }));
+  $('#ask').hidden = true;
+  $('#home-view').hidden = true;
+  $('#run-view').hidden = false;
+}
+
+const STATE = {  // icon + label per server status
+  waiting: ['○', 'Waiting'], running: ['●', 'Running'], done: ['✓', 'Completed'], failed: ['✗', 'Failed'],
+  next: ['?', 'Waiting for you'], stopped: ['■', 'Stopped'], skipped: ['–', 'Not run'],
+  unselected: ['–', 'Not selected'],
+};
+
+function renderServers() {
+  $('#servers').replaceChildren(...current.servers.map((s, i) => {
+    const [icon, label] = STATE[statuses[i]];
+    return el('li', { className: `srv ${statuses[i]}` },
+      el('input', { type: 'checkbox', checked: selected[i], disabled: running, title: 'Run this server',
+                    onchange: (e) => { selected[i] = e.target.checked; renderServers(); } }),
+      el('span', { className: 'icon', textContent: icon }),
+      el('div', {},
+        el('div', { className: 'srv-name' }, s.label, el('span', { className: 'srv-state', textContent: label })),
+        el('div', { className: 'muted mono', textContent: s.instance_id })),
+      el('details', {},
+        el('summary', { textContent: `${s.commands.length} command(s)` }),
+        el('ol', {}, ...s.commands.map((c) => el('li', { className: 'mono' }, c.command,
+          c.stream_seconds ? el('span', { className: 'tag', textContent: `live ${c.stream_seconds}s` }) : null)))));
+  }));
+  const done = statuses.filter((s) => s === 'done').length;
+  const picked = selected.filter(Boolean).length;
+  $('#progress').textContent = `${done}/${picked} completed`;
+  // The Run button says what it will do; nothing ticked = nothing to run.
+  const total = selected.length;
+  $('#run').textContent = picked === total ? (total === 1 ? 'Run' : `Run all ${total} servers`) : `Run ${picked} of ${total} servers`;
+  $('#run').disabled = $('#dry').disabled = running || picked === 0;
+}
+
+function pickAll(value) {
+  if (running) return;
+  selected = selected.map(() => value);
+  renderServers();
+}
+
+// ================= Running + live output =================
+async function start(dryRun) {
+  if (running) return;
+  const mode = $('#mode').value;
+  const servers = selected.flatMap((on, i) => (on ? [i] : []));  // positions of the ticked servers
+  endReason = null; exitCode = null; pending = '';
+  if (!dryRun) statuses = selected.map((on) => (on ? 'waiting' : 'unselected'));
+  setBusy(true);
+  $('#out-title').textContent = `${current.name} · ${dryRun ? 'dry run' : `run (${mode})`}`;
+  setStatus('running', 'Running');
+  out.replaceChildren();
+  try {
+    const res = await post('/api/run', { config: current.name, dry_run: dryRun, mode, servers });
+    if (!res.ok) throw new Error((await res.text()) || res.statusText);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      write(value);
+    }
+    if (pending) addLine(pending);
+  } catch (e) {
+    addLine(`Error: ${e.message}`, 'bad');
+  }
+  finish(dryRun);
+}
+
+// Split the streamed text into lines. "@@event {...}" lines are status updates, not output.
+function write(text) {
+  const lines = (pending + text).split('\n');
+  pending = lines.pop();  // the last piece may be half a line: keep it until the rest arrives
+  for (const line of lines) {
+    if (line.startsWith('@@event ')) handleEvent(JSON.parse(line.slice(8)));
+    else addLine(line);
+  }
+}
+
+function handleEvent(e) {
+  if (e.type === 'server') {                     // a server started / completed / failed
+    statuses[e.index] = e.status;
+    renderServers();
+  } else if (e.type === 'ask' && e.kind === 'next') {  // manual mode: go on to the next server?
+    statuses[e.server] = 'next';
+    renderServers();
+    const prev = current.servers[e.previous], next = current.servers[e.server];
+    $('#ask-done').textContent = `✓ ${prev.label} (${prev.instance_id}) is completed.`;
+    $('#ask-next').textContent = `${next.label} (${next.instance_id})`;
+    $('#ask').hidden = false;
+  } else if (e.type === 'ask' && e.kind === 'prod') {  // prod: type the config name
+    openConfirm(e.expected);
+  } else if (e.type === 'exit') {
+    exitCode = e.code;
+  }                                               // "ping" needs nothing
+}
+
+function addLine(line, cls = lineClass(line)) {
+  const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  out.append(el('span', { className: cls, textContent: line + '\n' }));
+  if (atBottom) out.scrollTop = out.scrollHeight;  // follow the output, unless you scrolled up to read
+}
+
+function lineClass(line) {
+  if (/^=====/.test(line)) return 'head';
+  if (/^\[\d+\/\d+\] \$/.test(line)) return 'cmd';
+  if (/^(Config|Connected as|Servers?|Mode|SSH) +:|^\(showing live|^Disconnected|^DRY RUN/.test(line)) return 'meta';
+  if (/^All .* successfully/.test(line)) return 'good';
+  if (/^(FAILED|AWS error|SSH error|SSH login refused|Config problem|Can't reach|WARNING|No AWS)/.test(line)) return 'bad';
+  if (/^(Stopped|Cancelled|\(time is up|Server \d+\/\d+ is done)/.test(line)) return 'warn';
+  return '';
+}
+
+function finish(dryRun) {
+  $('#ask').hidden = true;
+  if ($('#confirm').open) { confirmAnswered = true; $('#confirm').close(); }
+  if (!dryRun) {  // servers that never got to finish
+    const stopped = endReason !== null;
+    statuses = statuses.map((s) => (s === 'running' ? (stopped ? 'stopped' : 'failed')
+                                   : s === 'next' || (s === 'waiting' && exitCode !== 0) ? 'skipped' : s));
+    renderServers();
+  }
+  if (endReason) setStatus('stopped', endReason);
+  else if (exitCode === 0) setStatus('ok', 'Succeeded');
+  else if (exitCode === null) setStatus('fail', 'Connection lost');
+  else setStatus('fail', `Failed · exit ${exitCode}`);
+  setBusy(false);
+}
+
+function setStatus(cls, text) {
+  $('#status').className = `status ${cls}`;
+  $('#status').textContent = text;
+}
+
+function setBusy(busy) {
+  running = busy;
+  for (const id of ['#mode', '#back']) $(id).disabled = busy;
+  $('#stop').hidden = !busy;
+  renderServers();  // locks/unlocks the checkboxes and the Run / Dry run buttons
+}
+
+// ================= Questions from the script =================
+$('#ask-yes').onclick = () => { $('#ask').hidden = true; post('/api/answer', { text: 'y' }); };
+$('#ask-no').onclick = () => { $('#ask').hidden = true; endReason = 'Stopped'; post('/api/answer', { text: 'n' }); };
+
+function openConfirm(expected) {
+  confirmAnswered = false;
+  $('#confirm-name').textContent = expected;
+  const input = $('#confirm-input');
+  input.value = '';
+  $('#confirm-run').disabled = true;
+  input.oninput = () => { $('#confirm-run').disabled = input.value !== expected; };
+  $('#confirm').showModal();
+}
+$('#confirm-run').onclick = () => {
+  confirmAnswered = true;
+  post('/api/answer', { text: $('#confirm-input').value });
+  $('#confirm').close();
+};
+$('#confirm-cancel').onclick = () => $('#confirm').close();
+$('#confirm').addEventListener('close', () => {  // Cancel button or Esc key
+  if (!confirmAnswered) { confirmAnswered = true; endReason = 'Cancelled'; post('/api/answer', { text: '' }); }
+});
+
+// ================= Buttons =================
+$('#pick-all').onclick = () => pickAll(true);
+$('#pick-none').onclick = () => pickAll(false);
+$('#dry').onclick = () => start(true);
+$('#run').onclick = () => start(false);
+$('#stop').onclick = () => { endReason = 'Stopped'; post('/api/stop'); };
+$('#back').onclick = showHome;
+$('#home-link').onclick = showHome;
+$('#refresh').onclick = loadProducts;
+loadProducts();
+</script>
+</body>
+</html>

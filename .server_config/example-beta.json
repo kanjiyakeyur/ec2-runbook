@@ -1,0 +1,26 @@
+{
+  "product": "Example",
+  "environment": "beta",
+  "ssh_key_path": "~/.ssh/my-key.pem",
+  "ssh_user": "ubuntu",
+  "instances": [
+    {
+      "instance_id": "i-1234567dfgkn",
+      "name": "backend_Beta",
+      "commands": [
+        { "command": "echo \"something to print\"" },
+        { "command": "pwd" },
+        { "command": "sudo journalctl -u gunicorn -f", "stream_seconds": 5 }
+      ]
+    },
+    {
+      "instance_id": "i-1sdf234567dfgkn",
+      "name": "backend_Beta_02",
+      "commands": [
+        { "command": "echo \"something to print\"" },
+        { "command": "pwd" },
+        { "command": "sudo journalctl -u gunicorn -f", "stream_seconds": 5 }
+      ]
+    }
+  ]
+}
