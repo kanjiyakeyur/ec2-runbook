@@ -2,6 +2,7 @@
   "product": "Example",
   "environment": "beta",
   "aws_profile": "server-update",
+  "git_login": { "username": "your-github-username", "token": "PASTE-YOUR-GITHUB-TOKEN-HERE" },
   "ssh_key_path": "~/.ssh/my-key.pem",
   "ssh_user": "ubuntu",
   "instances": [
@@ -11,6 +12,8 @@
       "commands": [
         { "command": "echo \"something to print\"" },
         { "command": "pwd" },
+        { "command": "cd my-app" },
+        { "command": "sudo git pull origin main", "git_login": true },
         { "command": "sudo journalctl -u gunicorn -f", "stream_seconds": 5 }
       ]
     },
