@@ -195,10 +195,11 @@ if __name__ == "__main__":
         sys.exit("SSH login refused. In the config, check ssh_user and that ssh_key_path is this server's key.")
     except paramiko.BadHostKeyException as e:
         sys.exit(f"WARNING: {e.hostname} doesn't match the identity saved in ~/.ssh/known_hosts.\n"
-                 f"If the server was restarted or replaced: ssh-keygen -R {e.hostname}, "
-                 "then SSH in once from the terminal.\nOtherwise STOP: something may be pretending to be your server.")
+                 f"If the server was rebuilt or replaced: ssh-keygen -R {e.hostname}, "
+                 "then run again (it will trust the new identity).\n"
+                 "Otherwise STOP: something may be pretending to be your server.")
     except paramiko.SSHException as e:
-        sys.exit(f"SSH error: {e}\nFirst time with this server? SSH in once from your terminal (see README).")
+        sys.exit(f"SSH error: {e}\nTo see more, try the same login from your terminal: ssh -i <key> <user>@<host>")
     except OSError as e:
         sys.exit(f"Can't reach the server on port 22: {e}\n"
                  "Check the security group allows SSH (port 22) from your IP.")

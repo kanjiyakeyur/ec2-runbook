@@ -71,9 +71,6 @@ Example: `python main.py acme-beta --only 2 --auto`
    ```bash
    cp .server_config/example-beta.json .server_config/myproduct-beta.json
    ```
-2. Edit it: product name, key path, servers, commands.
-3. For each **new server**, log in once from the terminal and type `yes`:
-   ```bash
-   ssh -i ~/.ssh/my-key.pem ubuntu@<server-public-dns>
-   ```
-4. Do a **Dry run** first, then **Run**.
+2. Edit it: product name, `aws_profile` (which AWS account), key path, servers, commands.
+3. Do a **Dry run** first, then **Run**. The first time it reaches a **new server**, it trusts it for you
+   (like typing `yes` in `ssh`) and shows `New server : ...` with its fingerprint.

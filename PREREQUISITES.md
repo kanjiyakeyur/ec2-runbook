@@ -87,12 +87,8 @@ aws sts get-caller-identity --profile server-update
    chmod 400 ~/.ssh/my-key.pem
    ```
    Put this path in the config's `ssh_key_path`.
-2. Log in to **each server once** from the terminal and type `yes`, then `exit`.
-   Use the **Public IPv4 DNS** from EC2 → Instances → your server:
-   ```bash
-   ssh -i ~/.ssh/my-key.pem ubuntu@<public-dns>
-   ```
-   Now the script trusts this server.
+2. Nothing else to do. The first time the script connects to a server, it does what typing `yes` does in `ssh`:
+   it saves the server in `~/.ssh/known_hosts` (you'll see `New server : ...`). After that it recognises the server.
 
 ---
 
@@ -147,4 +143,4 @@ aws sts get-caller-identity --profile server-update
 | **AWS CLI** | Saves your AWS keys safely in `~/.aws` | Only at setup (`aws configure`). The script never calls it. |
 | **AWS access keys** | Your ID card for AWS | boto3 reads them from `~/.aws/credentials` |
 | **.pem key** | Your ID card for the server | `ssh_key_path` in `.server_config/*.json` |
-| **known_hosts** | The server's ID card, so a fake server can't trick you | Saved by your first `ssh` login (Step 6) |
+| **known_hosts** | The server's ID card, so a fake server can't trick you | Saved automatically the first time the script connects (Step 6) |

@@ -9,12 +9,16 @@ So "cd", "export" and "source venv/bin/activate" carry over to the next command.
 
 Security:
     * The private key (.pem) stays outside this project, readable only by you (chmod 400).
-    * We only connect to servers already listed in ~/.ssh/known_hosts. This stops a fake server
-      from pretending to be yours (a "man-in-the-middle"). You add a server to that list once,
-      by SSH-ing in from your terminal (see README).
+    * ~/.ssh/known_hosts remembers each server's identity (its host key). This stops a fake server
+      from pretending to be yours (a "man-in-the-middle"):
+        - NEW server, not in the list yet -> trusted and saved, like typing "yes" in ssh.
+        - KNOWN server whose identity CHANGED -> refused. That is the real warning sign.
 """
 
+import base64
 import codecs
+import hashlib
+import os
 import re
 import shlex
 import time
@@ -22,12 +26,41 @@ import uuid
 
 import paramiko
 
+KNOWN_HOSTS = os.path.expanduser("~/.ssh/known_hosts")
+
+
+class TrustNewServer(paramiko.MissingHostKeyPolicy):
+    """Type "yes" for us the first time we see a server (what ssh calls StrictHostKeyChecking=accept-new).
+
+    paramiko only asks this for a server with NO entry in known_hosts. A known server whose key
+    changed never gets here: paramiko refuses it with BadHostKeyException (see main.py).
+    """
+
+    def missing_host_key(self, client, hostname, key):
+        _append_line(KNOWN_HOSTS, f"{hostname} {key.get_name()} {key.get_base64()}\n")
+        client.get_host_keys().add(hostname, key.get_name(), key)
+        sha256 = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+        print(f"New server   : first connection, so it's trusted and saved to ~/.ssh/known_hosts "
+              f"(like typing \"yes\")\n               fingerprint {key.get_name()} SHA256:{sha256}")
+
+
+def _append_line(path: str, line: str) -> None:
+    """Add one line at the end of the file. The rest of the file is left exactly as it is."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+b") as f:  # a NEW file gets 600 (only you)
+        f.seek(0, os.SEEK_END)
+        if f.tell() > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")  # the last line had no line break: add one, so we don't glue onto it
+        f.write(line.encode())
+
 
 def connect(host: str, user: str, key_path: str) -> paramiko.SSHClient:
     """Open ONE SSH connection to the server. key_path is a full path (config_loader expands "~")."""
     client = paramiko.SSHClient()
-    client.load_system_host_keys()                               # servers you trust: ~/.ssh/known_hosts
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())  # unknown server -> refuse to connect
+    client.load_system_host_keys()                          # servers you trust: ~/.ssh/known_hosts
+    client.set_missing_host_key_policy(TrustNewServer())    # new server -> "yes"; changed server -> refused
     client.connect(
         hostname=host,
         username=user,

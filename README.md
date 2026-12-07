@@ -93,14 +93,15 @@ chmod 400 ~/.ssh/my-key.pem          # only you can read it
 **c) Port 22 must be open to your IP**: the server's security group needs an inbound rule
 `SSH, port 22, source: My IP`. If you can already SSH into the server, this is done.
 
-**d) Trust the server once from your terminal.** Use the server's **Public IPv4 DNS**
-(EC2 → Details), because that's the name the script connects with:
-```bash
-ssh -i ~/.ssh/my-key.pem ubuntu@ec2-203-0-113-10.ap-south-1.compute.amazonaws.com
+**d) First connection: nothing to do.** When you `ssh` to a server for the first time, SSH asks
+`yes/no` to trust it. The script answers that for you: the first time it meets a server, it saves the
+server's identity (**fingerprint**) in `~/.ssh/known_hosts` and prints
 ```
-SSH shows the server's **fingerprint** and asks `yes/no`. Type `yes`, then `exit`.
-This saves the server in `~/.ssh/known_hosts`. The script only connects to servers listed there,
-so a fake server can't trick it.
+New server   : first connection, so it's trusted and saved to ~/.ssh/known_hosts (like typing "yes")
+               fingerprint ssh-ed25519 SHA256:...
+```
+From then on, if that server ever shows a **different** identity, the script refuses to connect,
+so a fake server can't trick it. After a stop/start the server gets a new DNS name, which counts as a new server.
 
 > To check the fingerprint is really your server's: EC2 → select the server → **Actions → Monitor and
 > troubleshoot → Get system log**, then search for `SSH HOST KEY FINGERPRINTS`.
@@ -247,9 +248,8 @@ open in your browser can't press "Run". Never change it to listen on `0.0.0.0`.
 | `No AWS credentials found for profile ...` | Step 3 with that exact profile name, or fix a typo in `aws_profile` (`aws configure list-profiles`). |
 | `InvalidInstanceID.NotFound`              | Wrong `instance_id`, the server is in a different region, or `aws_profile` points at the wrong account. |
 | `Can't reach the server on port 22`       | Step 4c: security group doesn't allow your IP, or the server has no public IP. |
-| `not found in known_hosts`                | Step 4d with the DNS name. Also needed after the server's IP/DNS changes (stop/start). |
 | `SSH login refused`                       | Wrong `ssh_user`, or `ssh_key_path` isn't this server's key (compare with "server expects key pair"). |
-| `doesn't match the identity ...`          | Server restarted with a new IP owner? `ssh-keygen -R <host>`, then step 4d. Otherwise **stop** and ask. |
+| `doesn't match the identity ...`          | Server rebuilt/replaced, or its DNS name now belongs to another server? `ssh-keygen -R <host>`, then run again. Otherwise **stop** and ask. |
 | `-- No entries --` from journalctl        | The service has a different name. Check with `systemctl list-units \| grep -i gunicorn`. |
 
 ---
@@ -258,7 +258,8 @@ open in your browser can't press "Run". Never change it to listen on `0.0.0.0`.
 1. **AWS keys live only in `~/.aws/credentials`. `.pem` files stay outside the project** (`chmod 400`).
    Never in code, configs, `.env`, Git, chat or screenshots. (`.gitignore` blocks `*.pem` as a safety net.)
 2. **Least privilege.** The AWS user here can only *view* servers.
-3. **Only connect to known servers.** Never switch the code to `AutoAddPolicy`: that accepts any server, including a fake one.
+3. **A server's identity must never change.** New servers are trusted on first connection (step 4d), but a known
+   server with a different identity is always refused. Don't delete its `known_hosts` entry until you know why it changed.
 4. **Keep port 22 limited to your IP**, never `0.0.0.0/0` (the whole internet).
 5. **Try on beta first**, and use `--dry-run` before every prod run.
 6. **Rotate** the AWS access key every ~90 days. **If a key leaks:** IAM → user → Security credentials →
