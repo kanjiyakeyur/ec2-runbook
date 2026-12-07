@@ -70,6 +70,14 @@ aws configure --profile server-update
 chmod 600 ~/.aws/credentials ~/.aws/config     # only you can read them
 ```
 
+**Servers in another AWS account?** No need to set anything up again. Do step 2 in that account,
+then save its keys under a **second profile name**:
+```bash
+aws configure --profile server-update-acct2
+aws sts get-caller-identity --profile server-update-acct2   # "Account" must be the other account's number
+```
+Then put `"aws_profile": "server-update-acct2"` in the configs of that account's servers (see below).
+
 ### 4. SSH setup (once per server)
 
 **a) Find two things about the server.** EC2 → Instances → select it → **Details** tab:
@@ -108,6 +116,7 @@ Start by copying the example: `cp .server_config/example-beta.json .server_confi
 {
   "product": "Acme",
   "environment": "beta",
+  "aws_profile": "server-update",
   "ssh_key_path": "~/.ssh/my-key.pem",
   "ssh_user": "ubuntu",
   "instances": [
@@ -134,6 +143,7 @@ Start by copying the example: `cp .server_config/example-beta.json .server_confi
 | Field | Required | Meaning |
 |---|---|---|
 | `product`, `environment` | yes | Shown in the output. `environment: "prod"` makes the script ask you to confirm. |
+| `aws_profile` | no | The `~/.aws` profile, i.e. **which AWS account** these servers are in. Left out: `AWS_PROFILE` if set, else `server-update`. Each config can use a different account, also in the web UI. |
 | `ssh_key_path` | yes | Path to the `.pem`. `~` means your home folder, so the file works on any laptop. |
 | `ssh_user` | yes | Login user, **lowercase** (`ubuntu`, `ec2-user`). |
 | `instances` | yes | The servers, run **in this order**. |
@@ -176,7 +186,7 @@ python main.py acme-beta --only 2      # only server 2. --only 1,3 = servers 1 a
 Example output:
 ```
 Config       : acme-beta (Acme, beta), 2 server(s)
-Connected as : arn:aws:iam::123456789012:user/server-update-bot
+Connected as : arn:aws:iam::123456789012:user/server-update-bot  (AWS profile: server-update)
 
 ===== Server 1/2: backend 1 =====
 Server       : i-0123456789abcdef0 (backend_Beta) - running
@@ -234,8 +244,8 @@ open in your browser can't press "Run". Never change it to listen on `0.0.0.0`.
 | Message                                   | Fix                                                                          |
 |-------------------------------------------|------------------------------------------------------------------------------|
 | `Config problem: ...`                     | The message names the file, server # and command # to fix.                   |
-| `No AWS credentials found`                | Step 3, with exactly `--profile server-update`.                              |
-| `InvalidInstanceID.NotFound`              | Wrong `instance_id`, or the server is in a different region.                 |
+| `No AWS credentials found for profile ...` | Step 3 with that exact profile name, or fix a typo in `aws_profile` (`aws configure list-profiles`). |
+| `InvalidInstanceID.NotFound`              | Wrong `instance_id`, the server is in a different region, or `aws_profile` points at the wrong account. |
 | `Can't reach the server on port 22`       | Step 4c: security group doesn't allow your IP, or the server has no public IP. |
 | `not found in known_hosts`                | Step 4d with the DNS name. Also needed after the server's IP/DNS changes (stop/start). |
 | `SSH login refused`                       | Wrong `ssh_user`, or `ssh_key_path` isn't this server's key (compare with "server expects key pair"). |

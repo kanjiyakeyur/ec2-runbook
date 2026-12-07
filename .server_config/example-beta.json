@@ -1,6 +1,7 @@
 {
   "product": "Example",
   "environment": "beta",
+  "aws_profile": "server-update",
   "ssh_key_path": "~/.ssh/my-key.pem",
   "ssh_user": "ubuntu",
   "instances": [

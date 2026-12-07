@@ -6,6 +6,7 @@ One JSON file per product + environment, e.g. .server_config/acme-beta.json:
     {
       "product": "Acme",
       "environment": "beta",                        <- "prod" asks you to confirm before running
+      "aws_profile": "server-update",               <- optional: the ~/.aws profile = AWS account of these servers
       "ssh_key_path": "~/.ssh/my-key.pem",          <- ~ means your home folder
       "ssh_user": "ubuntu",
       "instances": [
@@ -50,9 +51,12 @@ def load_config(name: str) -> dict:
 
     # Top level
     where = path.name
-    _check_fields(config, where, required={"product", "environment", "ssh_key_path", "ssh_user", "instances"})
+    _check_fields(config, where, required={"product", "environment", "ssh_key_path", "ssh_user", "instances"},
+                  optional={"aws_profile"})
     for field in ("product", "environment", "ssh_key_path", "ssh_user"):
         _check_text(config, field, where)
+    if "aws_profile" in config:  # left out = AWS_PROFILE, else "server-update" (see aws_connect.py)
+        _check_text(config, "aws_profile", where)
     if config["ssh_user"] != config["ssh_user"].lower():
         raise ConfigError(f'{where}: ssh_user must be lowercase, e.g. "ubuntu" (Linux usernames are case-sensitive)')
 

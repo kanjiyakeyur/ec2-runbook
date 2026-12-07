@@ -18,7 +18,7 @@ import sys
 import paramiko
 from botocore.exceptions import ClientError, NoCredentialsError, ProfileNotFound
 
-from aws_connect import get_instance, get_session
+from aws_connect import choose_profile, get_instance, get_session
 from config_loader import ConfigError, load_config
 from remote_commands import RemoteShell, connect
 
@@ -68,8 +68,9 @@ def main() -> None:
             sys.exit("Cancelled. Nothing was run.")
 
     # 3) Connect to AWS once, then go through the servers one by one. Stop at the first failure.
-    session = get_session()
-    print(f"Connected as : {session.client('sts').get_caller_identity()['Arn']}")
+    session = get_session(config.get("aws_profile"))
+    print(f"Connected as : {session.client('sts').get_caller_identity()['Arn']}  "
+          f"(AWS profile: {session.profile_name})")
 
     for position, (index, server) in enumerate(selected):
         label = server.get("name", server["instance_id"])
@@ -167,6 +168,7 @@ def run_on_server(session, config: dict, server: dict) -> bool:
 
 def print_plan(config: dict, selected: list) -> None:
     """Dry run: show which commands would run on which server. Connects to nothing."""
+    print(f"AWS profile  : {choose_profile(config.get('aws_profile'))}")
     print(f"SSH          : user '{config['ssh_user']}', key {config['ssh_key_path']}")
     print("DRY RUN: nothing will connect or run.\n")
     for index, server in selected:
