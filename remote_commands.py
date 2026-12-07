@@ -28,6 +28,20 @@ import paramiko
 
 KNOWN_HOSTS = os.path.expanduser("~/.ssh/known_hosts")
 
+# git asks this "credential helper" for the login. It reads it from 2 variables that exist only in this
+# run's shell on the server (see RemoteShell.set_git_login): never in a command, a file or the output.
+GIT_LOGIN_HELPER = '!f() { test "$1" = get || return 0; echo "username=$RB_GIT_USER"; echo "password=$RB_GIT_TOKEN"; }; f'
+
+
+def with_git_login(command: str) -> str:
+    """'sudo git pull origin main' -> the same git command, told to take the login from our helper.
+    "credential.helper=" (empty) first switches off any helper saved on the server, so nothing gets stored.
+    sudo normally drops the shell's variables: --preserve-env hands just these two to root's git."""
+    options = f"-c credential.helper= -c {shlex.quote('credential.helper=' + GIT_LOGIN_HELPER)}"
+    if command.startswith("sudo git "):
+        return f"sudo --preserve-env=RB_GIT_USER,RB_GIT_TOKEN git {options} {command[len('sudo git '):]}"
+    return f"git {options} {command[len('git '):]}"  # config_loader only allows "git ..." or "sudo git ..."
+
 
 class TrustNewServer(paramiko.MissingHostKeyPolicy):
     """Type "yes" for us the first time we see a server (what ssh calls StrictHostKeyChecking=accept-new).
@@ -83,6 +97,17 @@ class RemoteShell:
         # A random "done" marker. After each command the shell prints it with the exit code,
         # so we know exactly when the command finished and whether it worked.
         self.marker = f"__DONE_{uuid.uuid4().hex}__"
+        self.secrets = []  # text that must never be shown: replaced by **** in the output
+
+    def set_git_login(self, username: str, token: str) -> None:
+        """Give this shell the git login WITHOUT it appearing in any command, file or output.
+        bash reads each value as the next line of its input (like answering a question) into a variable,
+        which lives only as long as this connection. Only "git_login": true commands use it."""
+        self.secrets.append(token)
+        self.channel.sendall(f"IFS= read -r RB_GIT_USER\n{username}\nIFS= read -r RB_GIT_TOKEN\n{token}\n"
+                             f"export RB_GIT_USER RB_GIT_TOKEN\necho \"{self.marker} $?\"\n".encode())
+        if self._print_output_until_done(idle_timeout=30) != 0:
+            raise RuntimeError("Couldn't hand the git login to the server's shell.")
 
     def run(self, command: str, stream_seconds: int | None = None, idle_timeout: int = 60) -> int:
         """Run ONE command, print its output live, wait until it finishes.
@@ -119,19 +144,25 @@ class RemoteShell:
                 buffer += self.decoder.decode(self.channel.recv(4096))
                 last_output = time.monotonic()
                 if match := done.search(buffer):
-                    print(buffer[:match.start()], end="", flush=True)  # the last bit of output
+                    self._show(buffer[:match.start()])  # the last bit of output
                     return int(match.group(1))
                 # Print the complete lines now; keep a half-finished line until the rest arrives.
                 complete = buffer.rfind("\n") + 1
-                print(buffer[:complete], end="", flush=True)
+                self._show(buffer[:complete])
                 buffer = buffer[complete:]
             elif self.channel.exit_status_ready():
-                print(buffer)
+                self._show(buffer + "\n")
                 print("(the shell on the server closed, e.g. because a command ran 'exit')")
                 return -1
             elif time.monotonic() - last_output > idle_timeout:
-                print(buffer)
+                self._show(buffer + "\n")
                 print(f"(no output for {idle_timeout} seconds, stopped waiting)")
                 return -1
             else:
                 time.sleep(0.1)
+
+    def _show(self, text: str) -> None:
+        """Print the server's output live, with any secret (the git token) replaced by ****."""
+        for secret in self.secrets:
+            text = text.replace(secret, "****")
+        print(text, end="", flush=True)

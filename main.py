@@ -20,7 +20,7 @@ from botocore.exceptions import ClientError, NoCredentialsError, ProfileNotFound
 
 from aws_connect import choose_profile, get_instance, get_session
 from config_loader import ConfigError, load_config
-from remote_commands import RemoteShell, connect
+from remote_commands import RemoteShell, connect, with_git_login
 
 # Friendly hints for common AWS errors.
 HINTS = {
@@ -148,16 +148,25 @@ def run_on_server(session, config: dict, server: dict) -> bool:
     steps = server["commands"]
     with connect(host, config["ssh_user"], config["ssh_key_path"]) as ssh:
         shell = RemoteShell(ssh)  # ONE shell for all of this server's commands, so "cd" carries over
+        if any(step["git_login"] for step in steps):
+            shell.set_git_login(config["git_login"]["username"], config["git_login"]["token"])
+
         for number, step in enumerate(steps, start=1):
             command, seconds = step["command"], step["stream_seconds"]
-            print(f"[{number}/{len(steps)}] $ {command}")
+            print(f"[{number}/{len(steps)}] $ {command}{login_note(config, step)}")  # never shows the token
             if seconds:
                 print(f"(showing live output for {seconds} seconds, then pressing Ctrl+C)")
 
+            if step["git_login"]:
+                command = with_git_login(command)  # same git command, plus "take the login from git_login"
             exit_code = shell.run(command, stream_seconds=seconds)  # prints the output live
 
             if exit_code != 0:
                 print(f"FAILED (exit code {exit_code})")
+                if step["git_login"]:
+                    print("Login problem? Check git_login in the config: the username, and that the token "
+                          "is valid and can read this repo.\n'not allowed to preserve the environment' = "
+                          "sudo on this server doesn't allow it.")
                 return False  # leaving the "with" block still closes the SSH connection
             print()
 
@@ -176,7 +185,12 @@ def print_plan(config: dict, selected: list) -> None:
         print(f"Server {index + 1}: {server['instance_id']}{label}")
         for step in server["commands"]:
             live = f"    <- live for {step['stream_seconds']} s, then Ctrl+C" if step["stream_seconds"] else ""
-            print(f"    $ {step['command']}{live}")
+            print(f"    $ {step['command']}{login_note(config, step)}{live}")
+
+
+def login_note(config: dict, step: dict) -> str:
+    """Shown next to a "git_login": true command. Only the username, never the token."""
+    return f"   (git login: {config['git_login']['username']})" if step["git_login"] else ""
 
 
 if __name__ == "__main__":

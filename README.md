@@ -151,6 +151,8 @@ Start by copying the example: `cp .server_config/example-beta.json .server_confi
 | `instance_id` | yes | From EC2 → Instances. |
 | `name` | no | A label for you, shown in the output. |
 | `commands` | yes | That server's **own** commands, run in this order. |
+| `git_login` (top) | no | `{ "username": "...", "token": "..." }`: the login for `git pull` over https, used only by commands marked `"git_login": true`. Use a GitHub **fine-grained token**, read-only, for that one repo. The file is gitignored; keep it private (`chmod 600`). |
+| `git_login` (command) | no | `true` on a command starting with `git ` or `sudo git ` (e.g. `"sudo git pull origin main"`): git gets the login above instead of asking for it. The token is never printed (`****`), never written in the command, and not saved on the server. |
 | `stream_seconds` | no | Leave it out for normal commands (the script waits until they finish). Set it for never-ending commands like `journalctl -f` or `tail -f`: the script shows the output live for that many seconds, then presses **Ctrl+C**. |
 
 Rules:
@@ -163,7 +165,9 @@ Rules:
 - `stream_seconds` commands run in a sub-shell. It starts in the current folder and sees `export`ed
   variables, but its own `cd` doesn't carry over.
 - Commands run as `ssh_user` (not root). Use `sudo` for admin work.
-- **Never put passwords or tokens in commands.** Keep them on the server, e.g. in the app's own `.env` there.
+- **Never put passwords or tokens in commands**: every command is printed, and each line runs as its own
+  command, so a "password line" is not typed into a prompt. For `git pull` use `git_login` (above);
+  keep other secrets on the server, e.g. in the app's own `.env` there.
 
 ---
 

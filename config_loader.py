@@ -7,6 +7,7 @@ One JSON file per product + environment, e.g. .server_config/acme-beta.json:
       "product": "Acme",
       "environment": "beta",                        <- "prod" asks you to confirm before running
       "aws_profile": "server-update",               <- optional: the ~/.aws profile = AWS account of these servers
+      "git_login": { "username": "me", "token": "..." },  <- optional: for commands marked "git_login": true
       "ssh_key_path": "~/.ssh/my-key.pem",          <- ~ means your home folder
       "ssh_user": "ubuntu",
       "instances": [
@@ -15,6 +16,7 @@ One JSON file per product + environment, e.g. .server_config/acme-beta.json:
           "name": "backend 1",                      <- optional, just a label for you
           "commands": [
             { "command": "echo hello" },                                          <- wait until it ends
+            { "command": "sudo git pull origin main", "git_login": true },        <- logs in with git_login
             { "command": "sudo journalctl -u gunicorn -f", "stream_seconds": 60 } <- live 60 s, then Ctrl+C
           ]
         }
@@ -52,11 +54,18 @@ def load_config(name: str) -> dict:
     # Top level
     where = path.name
     _check_fields(config, where, required={"product", "environment", "ssh_key_path", "ssh_user", "instances"},
-                  optional={"aws_profile"})
+                  optional={"aws_profile", "git_login"})
     for field in ("product", "environment", "ssh_key_path", "ssh_user"):
         _check_text(config, field, where)
     if "aws_profile" in config:  # left out = AWS_PROFILE, else "server-update" (see aws_connect.py)
         _check_text(config, "aws_profile", where)
+    if "git_login" in config:  # the login for "git pull" over https. Messages never show the values.
+        where_login = f"{where} → git_login"
+        _check_fields(config["git_login"], where_login, required={"username", "token"})
+        for field in ("username", "token"):
+            _check_text(config["git_login"], field, where_login)
+            if any(ch.isspace() for ch in config["git_login"][field]):
+                raise ConfigError(f"{where_login}: {field} can't contain spaces or line breaks")
     if config["ssh_user"] != config["ssh_user"].lower():
         raise ConfigError(f'{where}: ssh_user must be lowercase, e.g. "ubuntu" (Linux usernames are case-sensitive)')
 
@@ -77,8 +86,17 @@ def load_config(name: str) -> dict:
         _check_list(server, "commands", where_server)
         for j, step in enumerate(server["commands"], start=1):
             where_step = f"{where_server} → commands #{j}"
-            _check_fields(step, where_step, required={"command"}, optional={"stream_seconds"})
+            _check_fields(step, where_step, required={"command"}, optional={"stream_seconds", "git_login"})
             _check_text(step, "command", where_step)
+            if step.setdefault("git_login", False) is not False:  # left out = no login
+                if step["git_login"] is not True:
+                    raise ConfigError(f"{where_step}: git_login must be true, or left out")
+                if "git_login" not in config:
+                    raise ConfigError(f'{where_step}: uses git_login, but the file has no "git_login": '
+                                      '{ "username": ..., "token": ... } at the top')
+                if not step["command"].startswith(("git ", "sudo git ")):
+                    raise ConfigError(f'{where_step}: git_login only works on a command that starts with '
+                                      '"git " or "sudo git ", e.g. "sudo git pull origin main"')
             seconds = step.setdefault("stream_seconds", None)  # left out = wait until it finishes
             if seconds is not None and (type(seconds) is not int or seconds <= 0):
                 raise ConfigError(f"{where_step}: stream_seconds must be a whole number above 0, or left out")
